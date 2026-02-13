@@ -1,61 +1,19 @@
 import { useState } from 'react';
 import { Plus, Users, X, Upload } from 'lucide-react';
 import { Navbar } from '../components/Navbar';
-
-const myProjects = [
-  {
-    id: 1,
-    title: 'Climate Change App',
-    description: 'Building a mobile app to track carbon footprint and suggest eco-friendly alternatives',
-    image: 'https://images.unsplash.com/photo-1569163139394-de4798aa62b6?w=400&h=200&fit=crop',
-    skills: ['React Native', 'Firebase', 'UI/UX'],
-    members: 4,
-    maxMembers: 6,
-    status: 'In Progress',
-  },
-  {
-    id: 2,
-    title: 'AI Tutor Platform',
-    description: 'Developing an AI-powered personalized learning platform for students',
-    image: 'https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?w=400&h=200&fit=crop',
-    skills: ['Python', 'OpenAI', 'Flask', 'React'],
-    members: 3,
-    maxMembers: 5,
-    status: 'Planning',
-  },
-];
-
-const invitedProjects = [
-  {
-    id: 3,
-    title: 'Student Marketplace',
-    description: 'Platform for students to buy/sell items within university',
-    image: 'https://images.unsplash.com/photo-1556742049-0cfed4f6a45d?w=400&h=200&fit=crop',
-    skills: ['MERN Stack', 'Payment API', 'AWS'],
-    members: 3,
-    maxMembers: 5,
-    status: 'Recruiting',
-  },
-  {
-    id: 4,
-    title: 'Mental Health Chatbot',
-    description: 'AI chatbot to provide mental health support for students',
-    image: 'https://images.unsplash.com/photo-1516302752625-fcc3c50ae61f?w=400&h=200&fit=crop',
-    skills: ['NLP', 'Python', 'UI Design'],
-    members: 2,
-    maxMembers: 4,
-    status: 'Recruiting',
-  },
-];
+import { useData } from '../context/DataContext';
+import { useAuth } from '../context/AuthContext';
 
 export function ProjectsPage() {
+  const { projects, addProject, loading } = useData();
+  const { user } = useAuth();
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [projectForm, setProjectForm] = useState({
     title: '',
     description: '',
     skills: '',
     maxTeamSize: '',
-    visibility: 'public',
+    visibility: 'Public',
     image: '',
   });
   const [imagePreview, setImagePreview] = useState('');
@@ -73,25 +31,47 @@ export function ProjectsPage() {
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    console.log('New project:', projectForm);
+    const visibilityMap: Record<string, 'Public' | 'University Only' | 'Private'> = {
+      public: 'Public',
+      university: 'University Only',
+      private: 'Private',
+      Public: 'Public',
+      'University Only': 'University Only',
+      Private: 'Private',
+    };
+    await addProject({
+      title: projectForm.title,
+      description: projectForm.description,
+      image: projectForm.image,
+      skillsRequired: projectForm.skills.split(',').map((s) => s.trim()).filter(Boolean),
+      members: 1,
+      maxMembers: parseInt(projectForm.maxTeamSize) || 5,
+      status: 'Recruiting',
+      visibility: visibilityMap[projectForm.visibility] || 'Public',
+      owner: user?.fullName || '',
+    });
     setShowCreateModal(false);
     setProjectForm({
       title: '',
       description: '',
       skills: '',
       maxTeamSize: '',
-      visibility: 'public',
+      visibility: 'Public',
       image: '',
     });
     setImagePreview('');
   };
 
+  // Split projects: user's own vs others (for display)
+  const myProjects = projects.filter((p) => p.owner === user?.fullName);
+  const otherProjects = projects.filter((p) => p.owner !== user?.fullName);
+
   return (
     <div className="min-h-screen bg-background">
       <Navbar />
-      
+
       <div className="pt-20 pb-12 px-4 max-w-7xl mx-auto">
         <div className="flex items-center justify-between mb-6">
           <h1 className="text-3xl font-bold">Projects</h1>
@@ -104,100 +84,116 @@ export function ProjectsPage() {
           </button>
         </div>
 
-        {/* My Projects */}
-        <section className="mb-10">
-          <h2 className="text-xl font-semibold mb-4">My Projects</h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {myProjects.map((project) => (
-              <div key={project.id} className="bg-card border border-border rounded-xl overflow-hidden shadow-sm hover:shadow-md transition-shadow">
-                <img
-                  src={project.image}
-                  alt={project.title}
-                  className="w-full h-48 object-cover"
-                />
-                <div className="p-6">
-                  <div className="flex items-start justify-between mb-2">
-                    <h3 className="font-semibold text-lg">{project.title}</h3>
-                    <span className={`px-3 py-1 text-xs rounded-full ${
-                      project.status === 'In Progress'
-                        ? 'bg-[#14B8A6]/20 text-[#14B8A6]'
-                        : 'bg-blue-500/20 text-blue-500'
-                    }`}>
-                      {project.status}
-                    </span>
-                  </div>
-                  <p className="text-sm text-muted-foreground mb-4">{project.description}</p>
-                  
-                  <div className="flex flex-wrap gap-1 mb-4">
-                    {project.skills.map((skill, idx) => (
-                      <span key={idx} className="px-2 py-1 bg-secondary text-xs rounded-md">
-                        {skill}
-                      </span>
-                    ))}
-                  </div>
+        {loading ? (
+          <div className="text-center py-12 text-muted-foreground">Loading projects...</div>
+        ) : (
+          <>
+            {/* My Projects */}
+            <section className="mb-10">
+              <h2 className="text-xl font-semibold mb-4">My Projects</h2>
+              {myProjects.length === 0 ? (
+                <p className="text-muted-foreground">No projects yet. Create your first project!</p>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  {myProjects.map((project) => (
+                    <div key={project.id} className="bg-card border border-border rounded-xl overflow-hidden shadow-sm hover:shadow-md transition-shadow">
+                      {project.image && (
+                        <img
+                          src={project.image}
+                          alt={project.title}
+                          className="w-full h-48 object-cover"
+                        />
+                      )}
+                      <div className="p-6">
+                        <div className="flex items-start justify-between mb-2">
+                          <h3 className="font-semibold text-lg">{project.title}</h3>
+                          <span className={`px-3 py-1 text-xs rounded-full ${
+                            project.status === 'Active'
+                              ? 'bg-[#14B8A6]/20 text-[#14B8A6]'
+                              : project.status === 'Completed'
+                              ? 'bg-green-500/20 text-green-500'
+                              : 'bg-blue-500/20 text-blue-500'
+                          }`}>
+                            {project.status}
+                          </span>
+                        </div>
+                        <p className="text-sm text-muted-foreground mb-4">{project.description}</p>
 
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                      <Users className="w-4 h-4" />
-                      <span>{project.members}/{project.maxMembers} members</span>
+                        <div className="flex flex-wrap gap-1 mb-4">
+                          {project.skillsRequired.map((skill, idx) => (
+                            <span key={idx} className="px-2 py-1 bg-secondary text-xs rounded-md">
+                              {skill}
+                            </span>
+                          ))}
+                        </div>
+
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                            <Users className="w-4 h-4" />
+                            <span>{project.members}/{project.maxMembers} members</span>
+                          </div>
+                          <button className="px-4 py-2 bg-secondary hover:bg-secondary/80 rounded-lg transition-colors text-sm">
+                            Manage
+                          </button>
+                        </div>
+                      </div>
                     </div>
-                    <button className="px-4 py-2 bg-secondary hover:bg-secondary/80 rounded-lg transition-colors text-sm">
-                      Manage
-                    </button>
-                  </div>
+                  ))}
                 </div>
-              </div>
-            ))}
-          </div>
-        </section>
+              )}
+            </section>
 
-        {/* Invited Projects */}
-        <section>
-          <h2 className="text-xl font-semibold mb-4">Project Invitations</h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {invitedProjects.map((project) => (
-              <div key={project.id} className="bg-card border border-border rounded-xl overflow-hidden shadow-sm hover:shadow-md transition-shadow">
-                <img
-                  src={project.image}
-                  alt={project.title}
-                  className="w-full h-48 object-cover"
-                />
-                <div className="p-6">
-                  <div className="flex items-start justify-between mb-2">
-                    <h3 className="font-semibold text-lg">{project.title}</h3>
-                    <span className="px-3 py-1 bg-yellow-500/20 text-yellow-600 dark:text-yellow-500 text-xs rounded-full">
-                      {project.status}
-                    </span>
-                  </div>
-                  <p className="text-sm text-muted-foreground mb-4">{project.description}</p>
-                  
-                  <div className="flex flex-wrap gap-1 mb-4">
-                    {project.skills.map((skill, idx) => (
-                      <span key={idx} className="px-2 py-1 bg-secondary text-xs rounded-md">
-                        {skill}
-                      </span>
-                    ))}
-                  </div>
+            {/* Other Projects (Discover) */}
+            <section>
+              <h2 className="text-xl font-semibold mb-4">Discover Projects</h2>
+              {otherProjects.length === 0 ? (
+                <p className="text-muted-foreground">No other projects to display.</p>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  {otherProjects.map((project) => (
+                    <div key={project.id} className="bg-card border border-border rounded-xl overflow-hidden shadow-sm hover:shadow-md transition-shadow">
+                      {project.image && (
+                        <img
+                          src={project.image}
+                          alt={project.title}
+                          className="w-full h-48 object-cover"
+                        />
+                      )}
+                      <div className="p-6">
+                        <div className="flex items-start justify-between mb-2">
+                          <h3 className="font-semibold text-lg">{project.title}</h3>
+                          <span className="px-3 py-1 bg-yellow-500/20 text-yellow-600 dark:text-yellow-500 text-xs rounded-full">
+                            {project.status}
+                          </span>
+                        </div>
+                        <p className="text-xs text-muted-foreground mb-1">by {project.owner}</p>
+                        <p className="text-sm text-muted-foreground mb-4">{project.description}</p>
 
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                      <Users className="w-4 h-4" />
-                      <span>{project.members}/{project.maxMembers} members</span>
+                        <div className="flex flex-wrap gap-1 mb-4">
+                          {project.skillsRequired.map((skill, idx) => (
+                            <span key={idx} className="px-2 py-1 bg-secondary text-xs rounded-md">
+                              {skill}
+                            </span>
+                          ))}
+                        </div>
+
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                            <Users className="w-4 h-4" />
+                            <span>{project.members}/{project.maxMembers} members</span>
+                          </div>
+                          <button className="px-4 py-2 bg-[#14B8A6] hover:bg-[#14B8A6]/90 text-white rounded-lg transition-colors text-sm">
+                            Join
+                          </button>
+                        </div>
+                      </div>
                     </div>
-                    <div className="flex gap-2">
-                      <button className="px-4 py-2 bg-[#14B8A6] hover:bg-[#14B8A6]/90 text-white rounded-lg transition-colors text-sm">
-                        Accept
-                      </button>
-                      <button className="px-4 py-2 border border-border hover:bg-secondary rounded-lg transition-colors text-sm">
-                        Decline
-                      </button>
-                    </div>
-                  </div>
+                  ))}
                 </div>
-              </div>
-            ))}
-          </div>
-        </section>
+              )}
+            </section>
+          </>
+        )}
       </div>
 
       {/* Create Project Modal */}
@@ -296,9 +292,9 @@ export function ProjectsPage() {
                   onChange={(e) => setProjectForm({ ...projectForm, visibility: e.target.value })}
                   className="w-full px-4 py-2 bg-input-background border border-input rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
                 >
-                  <option value="public">Public</option>
-                  <option value="university">University Only</option>
-                  <option value="private">Private</option>
+                  <option value="Public">Public</option>
+                  <option value="University Only">University Only</option>
+                  <option value="Private">Private</option>
                 </select>
               </div>
 

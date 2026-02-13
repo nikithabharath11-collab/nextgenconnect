@@ -2,75 +2,10 @@ import { useState } from 'react';
 import { Plus, Calendar, MapPin, Users, X, Upload, Search } from 'lucide-react';
 import { Navbar } from '../components/Navbar';
 import { Link } from 'react-router';
-
-const upcomingEvents = [
-  {
-    id: 1,
-    title: 'AI & ML Hackathon 2026',
-    organizer: 'MIT Tech Club',
-    date: 'Feb 20, 2026',
-    time: '9:00 AM',
-    location: 'Virtual',
-    image: 'https://images.unsplash.com/photo-1540575467063-178a50c2df87?w=400&h=200&fit=crop',
-    attendees: 234,
-    maxAttendees: 500,
-    skills: ['Machine Learning', 'Python', 'Data Science'],
-    teamBuilding: true,
-  },
-  {
-    id: 2,
-    title: 'Startup Pitch Competition',
-    organizer: 'Harvard Innovation Lab',
-    date: 'Feb 25, 2026',
-    time: '2:00 PM',
-    location: 'San Francisco, CA',
-    image: 'https://images.unsplash.com/photo-1556761175-b413da4baf72?w=400&h=200&fit=crop',
-    attendees: 156,
-    maxAttendees: 200,
-    skills: ['Business', 'Entrepreneurship', 'Pitching'],
-    teamBuilding: true,
-  },
-  {
-    id: 3,
-    title: 'Tech Career Fair 2026',
-    organizer: 'Stanford Career Services',
-    date: 'Mar 5, 2026',
-    time: '10:00 AM',
-    location: 'New York, NY',
-    image: 'https://images.unsplash.com/photo-1515187029135-18ee286d815b?w=400&h=200&fit=crop',
-    attendees: 412,
-    maxAttendees: 600,
-    skills: ['Networking', 'Career Development'],
-    teamBuilding: false,
-  },
-  {
-    id: 4,
-    title: 'Web3 Workshop Series',
-    organizer: 'Berkeley Blockchain Club',
-    date: 'Mar 10, 2026',
-    time: '6:00 PM',
-    location: 'Virtual',
-    image: 'https://images.unsplash.com/photo-1639762681485-074b7f938ba0?w=400&h=200&fit=crop',
-    attendees: 89,
-    maxAttendees: 150,
-    skills: ['Blockchain', 'Solidity', 'Web3'],
-    teamBuilding: false,
-  },
-];
-
-const myRegisteredEvents = [
-  {
-    id: 5,
-    title: 'Design Systems Workshop',
-    organizer: 'UX/UI Collective',
-    date: 'Feb 18, 2026',
-    time: '3:00 PM',
-    location: 'Virtual',
-    image: 'https://images.unsplash.com/photo-1561070791-2526d30994b5?w=400&h=200&fit=crop',
-  },
-];
+import { useData } from '../context/DataContext';
 
 export function EventsPage() {
+  const { events, addEvent, registerForEvent, loading } = useData();
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [eventForm, setEventForm] = useState({
     title: '',
@@ -100,16 +35,41 @@ export function EventsPage() {
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    console.log('New event:', eventForm);
+    await addEvent({
+      title: eventForm.title,
+      organizer: eventForm.organizer,
+      description: eventForm.description,
+      image: eventForm.image,
+      date: eventForm.date,
+      location: eventForm.location,
+      skillsRequired: eventForm.skills.split(',').map((s) => s.trim()).filter(Boolean),
+      registeredCount: 0,
+      maxParticipants: parseInt(eventForm.maxParticipants) || 100,
+      registrationDeadline: eventForm.date,
+      isRegistered: false,
+    });
     setShowCreateModal(false);
+    setEventForm({
+      title: '', organizer: '', description: '', date: '', time: '',
+      location: '', maxParticipants: '', skills: '', visibility: 'public', image: '',
+    });
+    setImagePreview('');
   };
+
+  const filteredEvents = events.filter((e) =>
+    e.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    e.organizer.toLowerCase().includes(searchQuery.toLowerCase())
+  );
+
+  const myRegisteredEvents = filteredEvents.filter((e) => e.isRegistered);
+  const upcomingEvents = filteredEvents.filter((e) => !e.isRegistered);
 
   return (
     <div className="min-h-screen bg-background">
       <Navbar />
-      
+
       <div className="pt-20 pb-12 px-4 max-w-7xl mx-auto">
         <div className="flex items-center justify-between mb-6">
           <h1 className="text-3xl font-bold">Events</h1>
@@ -136,102 +96,114 @@ export function EventsPage() {
           </div>
         </div>
 
-        {/* My Registered Events */}
-        <section className="mb-10">
-          <h2 className="text-xl font-semibold mb-4">My Registered Events</h2>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {myRegisteredEvents.map((event) => (
-              <Link key={event.id} to={`/events/${event.id}`} className="group">
-                <div className="bg-card border border-border rounded-xl overflow-hidden shadow-sm hover:shadow-md transition-shadow">
-                  <img
-                    src={event.image}
-                    alt={event.title}
-                    className="w-full h-40 object-cover group-hover:scale-105 transition-transform"
-                  />
-                  <div className="p-4">
-                    <h3 className="font-medium mb-2 group-hover:text-[#1E3A8A] transition-colors">{event.title}</h3>
-                    <p className="text-sm text-muted-foreground mb-2">{event.organizer}</p>
-                    <div className="flex items-center gap-2 text-sm text-muted-foreground mb-1">
-                      <Calendar className="w-4 h-4" />
-                      <span>{event.date} at {event.time}</span>
-                    </div>
-                    <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                      <MapPin className="w-4 h-4" />
-                      <span>{event.location}</span>
-                    </div>
-                  </div>
+        {loading ? (
+          <div className="text-center py-12 text-muted-foreground">Loading events...</div>
+        ) : (
+          <>
+            {/* My Registered Events */}
+            {myRegisteredEvents.length > 0 && (
+              <section className="mb-10">
+                <h2 className="text-xl font-semibold mb-4">My Registered Events</h2>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                  {myRegisteredEvents.map((event) => (
+                    <Link key={event.id} to={`/events/${event.id}`} className="group">
+                      <div className="bg-card border border-border rounded-xl overflow-hidden shadow-sm hover:shadow-md transition-shadow">
+                        {event.image && (
+                          <img
+                            src={event.image}
+                            alt={event.title}
+                            className="w-full h-40 object-cover group-hover:scale-105 transition-transform"
+                          />
+                        )}
+                        <div className="p-4">
+                          <h3 className="font-medium mb-2 group-hover:text-[#1E3A8A] transition-colors">{event.title}</h3>
+                          <p className="text-sm text-muted-foreground mb-2">{event.organizer}</p>
+                          <div className="flex items-center gap-2 text-sm text-muted-foreground mb-1">
+                            <Calendar className="w-4 h-4" />
+                            <span>{event.date}</span>
+                          </div>
+                          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                            <MapPin className="w-4 h-4" />
+                            <span>{event.location}</span>
+                          </div>
+                        </div>
+                      </div>
+                    </Link>
+                  ))}
                 </div>
-              </Link>
-            ))}
-          </div>
-        </section>
+              </section>
+            )}
 
-        {/* Upcoming Events */}
-        <section>
-          <h2 className="text-xl font-semibold mb-4">Upcoming Events</h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {upcomingEvents.map((event) => (
-              <Link key={event.id} to={`/events/${event.id}`} className="group">
-                <div className="bg-card border border-border rounded-xl overflow-hidden shadow-sm hover:shadow-md transition-shadow">
-                  <div className="relative">
-                    <img
-                      src={event.image}
-                      alt={event.title}
-                      className="w-full h-48 object-cover group-hover:scale-105 transition-transform"
-                    />
-                    {event.teamBuilding && (
-                      <span className="absolute top-3 right-3 px-2 py-1 bg-[#14B8A6] text-white text-xs rounded-full">
-                        Team Building
-                      </span>
-                    )}
-                  </div>
-                  <div className="p-4">
-                    <h3 className="font-semibold mb-1 group-hover:text-[#1E3A8A] transition-colors">{event.title}</h3>
-                    <p className="text-sm text-muted-foreground mb-3">{event.organizer}</p>
-                    
-                    <div className="space-y-2 mb-3">
-                      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                        <Calendar className="w-4 h-4" />
-                        <span>{event.date} at {event.time}</span>
-                      </div>
-                      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                        <MapPin className="w-4 h-4" />
-                        <span>{event.location}</span>
-                      </div>
-                      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                        <Users className="w-4 h-4" />
-                        <span>{event.attendees}/{event.maxAttendees} registered</span>
-                      </div>
-                    </div>
+            {/* Upcoming Events */}
+            <section>
+              <h2 className="text-xl font-semibold mb-4">Upcoming Events</h2>
+              {upcomingEvents.length === 0 ? (
+                <p className="text-muted-foreground">No upcoming events. Create the first one!</p>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                  {upcomingEvents.map((event) => (
+                    <Link key={event.id} to={`/events/${event.id}`} className="group">
+                      <div className="bg-card border border-border rounded-xl overflow-hidden shadow-sm hover:shadow-md transition-shadow">
+                        <div className="relative">
+                          {event.image && (
+                            <img
+                              src={event.image}
+                              alt={event.title}
+                              className="w-full h-48 object-cover group-hover:scale-105 transition-transform"
+                            />
+                          )}
+                        </div>
+                        <div className="p-4">
+                          <h3 className="font-semibold mb-1 group-hover:text-[#1E3A8A] transition-colors">{event.title}</h3>
+                          <p className="text-sm text-muted-foreground mb-3">{event.organizer}</p>
 
-                    <div className="flex flex-wrap gap-1 mb-3">
-                      {event.skills.slice(0, 2).map((skill, idx) => (
-                        <span key={idx} className="px-2 py-1 bg-secondary text-xs rounded-md">
-                          {skill}
-                        </span>
-                      ))}
-                      {event.skills.length > 2 && (
-                        <span className="px-2 py-1 bg-secondary text-xs rounded-md">
-                          +{event.skills.length - 2}
-                        </span>
-                      )}
-                    </div>
+                          <div className="space-y-2 mb-3">
+                            <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                              <Calendar className="w-4 h-4" />
+                              <span>{event.date}</span>
+                            </div>
+                            <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                              <MapPin className="w-4 h-4" />
+                              <span>{event.location}</span>
+                            </div>
+                            <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                              <Users className="w-4 h-4" />
+                              <span>{event.registeredCount}/{event.maxParticipants} registered</span>
+                            </div>
+                          </div>
 
-                    <button
-                      onClick={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                      }}
-                      className="w-full py-2 bg-[#1E3A8A] hover:bg-[#1e3a8a]/90 text-white rounded-lg transition-colors"
-                    >
-                      Register
-                    </button>
-                  </div>
+                          <div className="flex flex-wrap gap-1 mb-3">
+                            {event.skillsRequired.slice(0, 2).map((skill, idx) => (
+                              <span key={idx} className="px-2 py-1 bg-secondary text-xs rounded-md">
+                                {skill}
+                              </span>
+                            ))}
+                            {event.skillsRequired.length > 2 && (
+                              <span className="px-2 py-1 bg-secondary text-xs rounded-md">
+                                +{event.skillsRequired.length - 2}
+                              </span>
+                            )}
+                          </div>
+
+                          <button
+                            onClick={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              registerForEvent(event.id);
+                            }}
+                            className="w-full py-2 bg-[#1E3A8A] hover:bg-[#1e3a8a]/90 text-white rounded-lg transition-colors"
+                          >
+                            Register
+                          </button>
+                        </div>
+                      </div>
+                    </Link>
+                  ))}
                 </div>
-              </Link>
-            ))}
-          </div>
-        </section>
+              )}
+            </section>
+          </>
+        )}
       </div>
 
       {/* Create Event Modal */}
@@ -357,19 +329,6 @@ export function EventsPage() {
                   className="w-full px-4 py-2 bg-input-background border border-input rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
                   placeholder="e.g. Python, Machine Learning"
                 />
-              </div>
-
-              <div>
-                <label className="block text-sm mb-2">Visibility</label>
-                <select
-                  value={eventForm.visibility}
-                  onChange={(e) => setEventForm({ ...eventForm, visibility: e.target.value })}
-                  className="w-full px-4 py-2 bg-input-background border border-input rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
-                >
-                  <option value="public">Public</option>
-                  <option value="university">University Only</option>
-                  <option value="private">Private</option>
-                </select>
               </div>
 
               <div className="flex gap-3 pt-4">

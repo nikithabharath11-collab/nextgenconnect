@@ -1,4 +1,6 @@
-import { createContext, useContext, useState, ReactNode } from 'react';
+import { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import { supabase } from '../../lib/supabase';
+import type { Session } from '@supabase/supabase-js';
 
 export interface User {
   id: string;
@@ -15,68 +17,173 @@ export interface User {
 
 interface AuthContextType {
   user: User | null;
-  login: (email: string, password: string) => boolean;
-  register: (userData: Omit<User, 'id'> & { password: string }) => void;
-  logout: () => void;
-  updateProfile: (userData: Partial<User>) => void;
+  loading: boolean;
+  login: (email: string, password: string) => Promise<boolean>;
+  register: (userData: Omit<User, 'id'> & { password: string }) => Promise<boolean>;
+  logout: () => Promise<void>;
+  updateProfile: (userData: Partial<User>) => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+// Map Supabase profile row to our User interface
+function mapProfile(profile: any): User {
+  return {
+    id: profile.id,
+    fullName: profile.full_name,
+    email: profile.email,
+    country: profile.country || '',
+    university: profile.university || '',
+    profileImage: profile.profile_image || '',
+    profession: profile.profession || 'Student',
+    skills: profile.skills || [],
+    interests: profile.interests || [],
+    bio: profile.bio || '',
+  };
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
+  const [loading, setLoading] = useState(true);
 
-  const register = (userData: Omit<User, 'id'> & { password: string }) => {
-    const newUser: User = {
-      id: Math.random().toString(36).substr(2, 9),
-      fullName: userData.fullName,
+  // Fetch profile from Supabase for a given user ID
+  async function fetchProfile(userId: string): Promise<User | null> {
+    const { data, error } = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('id', userId)
+      .single();
+
+    if (error || !data) return null;
+    return mapProfile(data);
+  }
+
+  // Listen to auth state changes (auto-restore session on refresh)
+  useEffect(() => {
+    // Get initial session
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      if (session?.user) {
+        fetchProfile(session.user.id).then((profile) => {
+          setUser(profile);
+          setLoading(false);
+        });
+      } else {
+        setLoading(false);
+      }
+    });
+
+    // Listen for auth changes
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(
+      async (_event, session: Session | null) => {
+        if (session?.user) {
+          const profile = await fetchProfile(session.user.id);
+          setUser(profile);
+        } else {
+          setUser(null);
+        }
+      }
+    );
+
+    return () => subscription.unsubscribe();
+  }, []);
+
+  const register = async (userData: Omit<User, 'id'> & { password: string }): Promise<boolean> => {
+    const { data, error } = await supabase.auth.signUp({
       email: userData.email,
-      country: userData.country,
-      university: userData.university,
-      profileImage: userData.profileImage,
-      profession: 'Student',
-      skills: [],
-      interests: [],
-      bio: '',
-    };
-    setUser(newUser);
-    localStorage.setItem('user', JSON.stringify(newUser));
-  };
+      password: userData.password,
+      options: {
+        data: { full_name: userData.fullName },
+      },
+    });
 
-  const login = (email: string, password: string) => {
-    // Mock login - in production, validate against backend
-    const mockUser: User = {
-      id: '1',
-      fullName: 'Alex Johnson',
-      email: email,
-      country: 'United States',
-      university: 'Stanford University',
-      profileImage: 'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=150&h=150&fit=crop',
-      profession: 'Computer Science Student',
-      skills: ['React', 'Python', 'Machine Learning', 'UI/UX Design'],
-      interests: ['AI', 'Startups', 'Travel', 'Photography'],
-      bio: 'Passionate about building innovative solutions and connecting with like-minded individuals.',
-    };
-    setUser(mockUser);
-    localStorage.setItem('user', JSON.stringify(mockUser));
+    if (error) {
+      console.error('Registration error:', error.message);
+      throw new Error(error.message);
+    }
+    if (!data.user) {
+      throw new Error('Registration failed. Please try again.');
+    }
+
+    // Update the profile with additional fields
+    // (The trigger creates a basic profile; we update it with full data)
+    const { error: profileError } = await supabase
+      .from('profiles')
+      .update({
+        full_name: userData.fullName,
+        country: userData.country,
+        university: userData.university,
+        profile_image: userData.profileImage || '',
+        profession: 'Student',
+        skills: [],
+        interests: [],
+        bio: '',
+      })
+      .eq('id', data.user.id);
+
+    if (profileError) {
+      console.error('Profile update error:', profileError.message);
+    }
+
+    const profile = await fetchProfile(data.user.id);
+    setUser(profile);
     return true;
   };
 
-  const logout = () => {
-    setUser(null);
-    localStorage.removeItem('user');
+  const login = async (email: string, password: string): Promise<boolean> => {
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email,
+      password,
+    });
+
+    if (error) {
+      console.error('Login error:', error.message);
+      throw new Error(error.message);
+    }
+    if (!data.user) {
+      throw new Error('Login failed. Please try again.');
+    }
+
+    const profile = await fetchProfile(data.user.id);
+    setUser(profile);
+    return true;
   };
 
-  const updateProfile = (userData: Partial<User>) => {
-    if (user) {
-      const updatedUser = { ...user, ...userData };
-      setUser(updatedUser);
-      localStorage.setItem('user', JSON.stringify(updatedUser));
+  const logout = async () => {
+    await supabase.auth.signOut();
+    setUser(null);
+  };
+
+  const updateProfile = async (userData: Partial<User>) => {
+    if (!user) return;
+
+    // Map our User fields to Supabase column names
+    const updateData: any = {};
+    if (userData.fullName !== undefined) updateData.full_name = userData.fullName;
+    if (userData.email !== undefined) updateData.email = userData.email;
+    if (userData.country !== undefined) updateData.country = userData.country;
+    if (userData.university !== undefined) updateData.university = userData.university;
+    if (userData.profileImage !== undefined) updateData.profile_image = userData.profileImage;
+    if (userData.profession !== undefined) updateData.profession = userData.profession;
+    if (userData.skills !== undefined) updateData.skills = userData.skills;
+    if (userData.interests !== undefined) updateData.interests = userData.interests;
+    if (userData.bio !== undefined) updateData.bio = userData.bio;
+
+    const { error } = await supabase
+      .from('profiles')
+      .update(updateData)
+      .eq('id', user.id);
+
+    if (error) {
+      console.error('Update profile error:', error.message);
+      return;
     }
+
+    // Update local state
+    setUser({ ...user, ...userData });
   };
 
   return (
-    <AuthContext.Provider value={{ user, login, register, logout, updateProfile }}>
+    <AuthContext.Provider value={{ user, loading, login, register, logout, updateProfile }}>
       {children}
     </AuthContext.Provider>
   );

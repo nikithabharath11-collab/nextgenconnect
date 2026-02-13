@@ -1,110 +1,63 @@
 import { useState } from 'react';
 import { Send, Paperclip, Search, MoreVertical } from 'lucide-react';
 import { Navbar } from '../components/Navbar';
-
-const conversations = [
-  {
-    id: 1,
-    user: {
-      name: 'Sarah Chen',
-      image: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150&h=150&fit=crop',
-      status: 'online',
-    },
-    lastMessage: 'Sounds good! Let\'s meet tomorrow.',
-    timestamp: '2m ago',
-    unread: 2,
-  },
-  {
-    id: 2,
-    user: {
-      name: 'Michael Rodriguez',
-      image: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150&h=150&fit=crop',
-      status: 'offline',
-    },
-    lastMessage: 'Thanks for the project invite!',
-    timestamp: '1h ago',
-    unread: 0,
-  },
-  {
-    id: 3,
-    user: {
-      name: 'Emily Watson',
-      image: 'https://images.unsplash.com/photo-1438761681033-6461ffad8d80?w=150&h=150&fit=crop',
-      status: 'online',
-    },
-    lastMessage: 'Can you review my design mockup?',
-    timestamp: '3h ago',
-    unread: 1,
-  },
-  {
-    id: 4,
-    user: {
-      name: 'David Kim',
-      image: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150&h=150&fit=crop',
-      status: 'offline',
-    },
-    lastMessage: 'Great work on the presentation!',
-    timestamp: '1d ago',
-    unread: 0,
-  },
-];
-
-const messages = [
-  {
-    id: 1,
-    senderId: 1,
-    content: 'Hey! How are you doing?',
-    timestamp: '10:30 AM',
-  },
-  {
-    id: 2,
-    senderId: 'me',
-    content: 'Hi Sarah! I\'m doing great, thanks for asking. How about you?',
-    timestamp: '10:32 AM',
-  },
-  {
-    id: 3,
-    senderId: 1,
-    content: 'I\'m good too! I wanted to ask if you\'re interested in collaborating on the AI hackathon project?',
-    timestamp: '10:33 AM',
-  },
-  {
-    id: 4,
-    senderId: 'me',
-    content: 'Absolutely! That sounds exciting. What did you have in mind?',
-    timestamp: '10:35 AM',
-  },
-  {
-    id: 5,
-    senderId: 1,
-    content: 'I was thinking we could build a machine learning model for climate prediction. We could meet tomorrow to discuss the details.',
-    timestamp: '10:36 AM',
-  },
-  {
-    id: 6,
-    senderId: 'me',
-    content: 'Sounds good! Let\'s meet tomorrow.',
-    timestamp: '10:38 AM',
-  },
-];
+import { useData } from '../context/DataContext';
 
 export function MessagesPage() {
-  const [selectedConversation, setSelectedConversation] = useState(conversations[0]);
+  const { conversations, messages, sendMessage, loading } = useData();
+  const [selectedConversationId, setSelectedConversationId] = useState<string | null>(null);
   const [messageInput, setMessageInput] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
 
-  const handleSendMessage = (e: React.FormEvent) => {
+  const selectedConversation = conversations.find((c) => c.id === selectedConversationId) || conversations[0];
+  const conversationMessages = messages.filter((m) => m.conversationId === selectedConversation?.id);
+
+  const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (messageInput.trim()) {
-      console.log('Sending message:', messageInput);
+    if (messageInput.trim() && selectedConversation) {
+      await sendMessage(selectedConversation.id, messageInput.trim());
       setMessageInput('');
     }
   };
 
+  const formatTime = (date: Date) => {
+    return new Date(date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  };
+
+  const formatRelativeTime = (date: Date) => {
+    const diff = Date.now() - new Date(date).getTime();
+    const mins = Math.floor(diff / 60000);
+    if (mins < 60) return `${mins}m ago`;
+    const hours = Math.floor(mins / 60);
+    if (hours < 24) return `${hours}h ago`;
+    return `${Math.floor(hours / 24)}d ago`;
+  };
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-background">
+        <Navbar />
+        <div className="pt-20 text-center text-muted-foreground">Loading messages...</div>
+      </div>
+    );
+  }
+
+  if (conversations.length === 0) {
+    return (
+      <div className="min-h-screen bg-background">
+        <Navbar />
+        <div className="pt-20 text-center text-muted-foreground">
+          <p className="text-xl mb-2">No conversations yet</p>
+          <p>Connect with collaborators to start messaging!</p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-background">
       <Navbar />
-      
+
       <div className="pt-16 h-screen flex">
         {/* Conversations Sidebar */}
         <div className="w-80 border-r border-border bg-card flex flex-col">
@@ -126,36 +79,33 @@ export function MessagesPage() {
             {conversations.map((conversation) => (
               <div
                 key={conversation.id}
-                onClick={() => setSelectedConversation(conversation)}
+                onClick={() => setSelectedConversationId(conversation.id)}
                 className={`p-4 border-b border-border cursor-pointer transition-colors hover:bg-secondary ${
-                  selectedConversation.id === conversation.id ? 'bg-secondary' : ''
+                  selectedConversation?.id === conversation.id ? 'bg-secondary' : ''
                 }`}
               >
                 <div className="flex items-start gap-3">
                   <div className="relative">
                     <img
-                      src={conversation.user.image}
-                      alt={conversation.user.name}
+                      src={conversation.participantImage || 'https://via.placeholder.com/150'}
+                      alt={conversation.participantName}
                       className="w-12 h-12 rounded-full object-cover"
                     />
-                    {conversation.user.status === 'online' && (
-                      <div className="absolute bottom-0 right-0 w-3 h-3 bg-green-500 rounded-full border-2 border-card" />
-                    )}
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between mb-1">
-                      <h3 className="font-medium truncate">{conversation.user.name}</h3>
+                      <h3 className="font-medium truncate">{conversation.participantName}</h3>
                       <span className="text-xs text-muted-foreground flex-shrink-0">
-                        {conversation.timestamp}
+                        {formatRelativeTime(conversation.lastMessageTime)}
                       </span>
                     </div>
                     <div className="flex items-center justify-between">
                       <p className="text-sm text-muted-foreground truncate">
                         {conversation.lastMessage}
                       </p>
-                      {conversation.unread > 0 && (
+                      {conversation.unreadCount > 0 && (
                         <span className="flex-shrink-0 ml-2 w-5 h-5 bg-[#14B8A6] text-white text-xs rounded-full flex items-center justify-center">
-                          {conversation.unread}
+                          {conversation.unreadCount}
                         </span>
                       )}
                     </div>
@@ -171,21 +121,13 @@ export function MessagesPage() {
           {/* Chat Header */}
           <div className="p-4 border-b border-border bg-card flex items-center justify-between">
             <div className="flex items-center gap-3">
-              <div className="relative">
-                <img
-                  src={selectedConversation.user.image}
-                  alt={selectedConversation.user.name}
-                  className="w-10 h-10 rounded-full object-cover"
-                />
-                {selectedConversation.user.status === 'online' && (
-                  <div className="absolute bottom-0 right-0 w-3 h-3 bg-green-500 rounded-full border-2 border-card" />
-                )}
-              </div>
+              <img
+                src={selectedConversation?.participantImage || 'https://via.placeholder.com/150'}
+                alt={selectedConversation?.participantName}
+                className="w-10 h-10 rounded-full object-cover"
+              />
               <div>
-                <h3 className="font-semibold">{selectedConversation.user.name}</h3>
-                <p className="text-xs text-muted-foreground capitalize">
-                  {selectedConversation.user.status}
-                </p>
+                <h3 className="font-semibold">{selectedConversation?.participantName}</h3>
               </div>
             </div>
             <button className="p-2 hover:bg-secondary rounded-lg transition-colors">
@@ -195,7 +137,7 @@ export function MessagesPage() {
 
           {/* Messages */}
           <div className="flex-1 overflow-y-auto p-6 space-y-4">
-            {messages.map((message) => (
+            {conversationMessages.map((message) => (
               <div
                 key={message.id}
                 className={`flex ${message.senderId === 'me' ? 'justify-end' : 'justify-start'}`}
@@ -203,8 +145,8 @@ export function MessagesPage() {
                 <div className="flex items-end gap-2 max-w-lg">
                   {message.senderId !== 'me' && (
                     <img
-                      src={selectedConversation.user.image}
-                      alt={selectedConversation.user.name}
+                      src={selectedConversation?.participantImage || ''}
+                      alt={message.senderName}
                       className="w-8 h-8 rounded-full object-cover"
                     />
                   )}
@@ -219,7 +161,7 @@ export function MessagesPage() {
                       <p className="text-sm">{message.content}</p>
                     </div>
                     <p className="text-xs text-muted-foreground mt-1 px-2">
-                      {message.timestamp}
+                      {formatTime(message.timestamp)}
                     </p>
                   </div>
                 </div>

@@ -9,12 +9,24 @@ export function LoginPage() {
     email: '',
     password: '',
   });
+  const [error, setError] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const success = login(formData.email, formData.password);
-    if (success) {
-      navigate('/home');
+    setError('');
+    setIsLoading(true);
+    try {
+      const success = await login(formData.email, formData.password);
+      if (success) {
+        navigate('/home');
+      } else {
+        setError('Invalid email or password');
+      }
+    } catch (err: any) {
+      setError(err?.message || 'Login failed. Please try again.');
+    } finally {
+      setIsLoading(false);
     }
   };
 
@@ -54,11 +66,16 @@ export function LoginPage() {
             />
           </div>
 
+          {error && (
+            <p className="text-red-500 text-sm text-center">{error}</p>
+          )}
+
           <button
             type="submit"
-            className="w-full py-3 bg-[#1E3A8A] hover:bg-[#1e3a8a]/90 text-white rounded-lg transition-colors shadow-lg hover:shadow-xl"
+            disabled={isLoading}
+            className="w-full py-3 bg-[#1E3A8A] hover:bg-[#1e3a8a]/90 text-white rounded-lg transition-colors shadow-lg hover:shadow-xl disabled:opacity-50"
           >
-            Login
+            {isLoading ? 'Logging in...' : 'Login'}
           </button>
         </form>
 

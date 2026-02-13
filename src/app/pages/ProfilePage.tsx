@@ -69,8 +69,8 @@ export function ProfilePage() {
     }
   };
 
-  const handleSave = () => {
-    updateProfile({
+  const handleSave = async () => {
+    await updateProfile({
       fullName: editForm.fullName,
       profession: editForm.profession,
       university: editForm.university,

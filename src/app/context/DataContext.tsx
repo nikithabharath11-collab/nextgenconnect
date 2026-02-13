@@ -1,4 +1,8 @@
-import React, { createContext, useContext, useState, ReactNode } from 'react';
+import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import { supabase } from '../../lib/supabase';
+import { useAuth } from './AuthContext';
+
+// ---------- Interfaces (same as before, pages don't change) ----------
 
 export interface Connection {
   id: string;
@@ -91,6 +95,7 @@ interface DataContextType {
   messages: Message[];
   notifications: Notification[];
   pendingRequests: Connection[];
+  loading: boolean;
   addProject: (project: Omit<Project, 'id'>) => void;
   addEvent: (event: Omit<Event, 'id'>) => void;
   addTravelRoute: (route: Omit<TravelRoute, 'id'>) => void;
@@ -105,316 +110,515 @@ interface DataContextType {
 const DataContext = createContext<DataContextType | undefined>(undefined);
 
 export const DataProvider = ({ children }: { children: ReactNode }) => {
-  const [connections, setConnections] = useState<Connection[]>([
-    {
-      id: '1',
-      name: 'Sarah Chen',
-      university: 'MIT',
-      profileImage: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=400',
-      domain: ['AI', 'Machine Learning'],
-      skills: ['Python', 'TensorFlow', 'PyTorch'],
-      compatibility: 95,
-      isConnected: true,
-    },
-    {
-      id: '2',
-      name: 'Michael Torres',
-      university: 'Stanford University',
-      profileImage: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=400',
-      domain: ['Web Development', 'UI/UX'],
-      skills: ['React', 'Figma', 'TypeScript'],
-      compatibility: 88,
-      isConnected: true,
-    },
-    {
-      id: '3',
-      name: 'Priya Sharma',
-      university: 'UC Berkeley',
-      profileImage: 'https://images.unsplash.com/photo-1438761681033-6461ffad8d80?w=400',
-      domain: ['Data Science', 'Analytics'],
-      skills: ['R', 'SQL', 'Tableau'],
-      compatibility: 92,
-      isConnected: false,
-    },
-  ]);
+  const { user } = useAuth();
 
-  const [projects, setProjects] = useState<Project[]>([
-    {
-      id: '1',
-      title: 'AI-Powered Study Assistant',
-      description: 'Building an intelligent study companion using GPT-4 and machine learning',
-      image: 'https://images.unsplash.com/photo-1677442136019-21780ecad995?w=800',
-      skillsRequired: ['Python', 'Machine Learning', 'React'],
-      members: 3,
-      maxMembers: 5,
-      status: 'Recruiting',
-      visibility: 'Public',
-      owner: 'Sarah Chen',
-    },
-    {
-      id: '2',
-      title: 'Campus Event Platform',
-      description: 'A modern platform for discovering and managing university events',
-      image: 'https://images.unsplash.com/photo-1540575467063-178a50c2df87?w=800',
-      skillsRequired: ['React', 'Node.js', 'MongoDB'],
-      members: 4,
-      maxMembers: 6,
-      status: 'Active',
-      visibility: 'University Only',
-      owner: 'Michael Torres',
-    },
-    {
-      id: '3',
-      title: 'Climate Data Visualization',
-      description: 'Interactive dashboard for analyzing climate change data',
-      image: 'https://images.unsplash.com/photo-1569163139394-de4798aa62b6?w=800',
-      skillsRequired: ['Python', 'D3.js', 'Data Science'],
-      members: 2,
-      maxMembers: 4,
-      status: 'Active',
-      visibility: 'Public',
-      owner: 'Priya Sharma',
-    },
-  ]);
+  const [connections, setConnections] = useState<Connection[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [events, setEvents] = useState<Event[]>([]);
+  const [travelRoutes, setTravelRoutes] = useState<TravelRoute[]>([]);
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [notifications, setNotifications] = useState<Notification[]>([]);
+  const [pendingRequests, setPendingRequests] = useState<Connection[]>([]);
+  const [loading, setLoading] = useState(true);
 
-  const [events, setEvents] = useState<Event[]>([
-    {
-      id: '1',
-      title: 'Tech Startup Pitch Night',
-      organizer: 'Entrepreneurship Club',
-      description: 'Showcase your startup ideas to investors and fellow students',
-      image: 'https://images.unsplash.com/photo-1559223607-93f0f46e1f6b?w=800',
-      date: '2026-03-15',
-      location: 'Innovation Hub, Building A',
-      skillsRequired: ['Entrepreneurship', 'Pitching', 'Business'],
-      registeredCount: 45,
-      maxParticipants: 100,
-      registrationDeadline: '2026-03-10',
-      isRegistered: false,
-    },
-    {
-      id: '2',
-      title: 'AI & Machine Learning Workshop',
-      organizer: 'Computer Science Department',
-      description: 'Hands-on workshop covering latest AI techniques and frameworks',
-      image: 'https://images.unsplash.com/photo-1591453089816-0fbb971b454c?w=800',
-      date: '2026-02-20',
-      location: 'CS Building, Room 301',
-      skillsRequired: ['Python', 'Machine Learning'],
-      registeredCount: 78,
-      maxParticipants: 80,
-      registrationDeadline: '2026-02-18',
-      isRegistered: true,
-    },
-    {
-      id: '3',
-      title: 'Global Hackathon 2026',
-      organizer: 'Tech Society',
-      description: '48-hour hackathon with participants from around the world',
-      image: 'https://images.unsplash.com/photo-1504384308090-c894fdcc538d?w=800',
-      date: '2026-04-05',
-      location: 'Student Center',
-      skillsRequired: ['Programming', 'Teamwork', 'Innovation'],
-      registeredCount: 120,
-      maxParticipants: 200,
-      registrationDeadline: '2026-03-30',
-      isRegistered: false,
-    },
-  ]);
+  // ---------- Fetch all data when user logs in ----------
 
-  const [travelRoutes, setTravelRoutes] = useState<TravelRoute[]>([
-    {
-      id: '1',
-      startLocation: 'Stanford Campus',
-      destination: 'San Francisco Airport',
-      date: '2026-02-15',
-      time: '14:00',
-      transport: 'Car',
-      seatsAvailable: 2,
-      maxSeats: 4,
-      creatorName: 'Sarah Chen',
-      creatorImage: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=400',
-    },
-    {
-      id: '2',
-      startLocation: 'MIT',
-      destination: 'Boston Tech Conference',
-      date: '2026-02-18',
-      time: '08:30',
-      transport: 'Bus',
-      seatsAvailable: 15,
-      maxSeats: 20,
-      creatorName: 'Michael Torres',
-      creatorImage: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=400',
-    },
-  ]);
+  useEffect(() => {
+    if (user) {
+      fetchAllData();
+    } else {
+      // Reset state on logout
+      setConnections([]);
+      setProjects([]);
+      setEvents([]);
+      setTravelRoutes([]);
+      setConversations([]);
+      setMessages([]);
+      setNotifications([]);
+      setPendingRequests([]);
+      setLoading(false);
+    }
+  }, [user?.id]);
 
-  const [conversations, setConversations] = useState<Conversation[]>([
-    {
-      id: '1',
-      participantId: '1',
-      participantName: 'Sarah Chen',
-      participantImage: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=400',
-      lastMessage: 'Thanks for collaborating on the AI project!',
-      lastMessageTime: new Date('2026-02-12T10:30:00'),
-      unreadCount: 2,
-    },
-    {
-      id: '2',
-      participantId: '2',
-      participantName: 'Michael Torres',
-      participantImage: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=400',
-      lastMessage: 'Are you attending the hackathon?',
-      lastMessageTime: new Date('2026-02-11T15:20:00'),
-      unreadCount: 0,
-    },
-  ]);
+  async function fetchAllData() {
+    setLoading(true);
+    await Promise.all([
+      fetchConnections(),
+      fetchProjects(),
+      fetchEvents(),
+      fetchTravelRoutes(),
+      fetchConversations(),
+      fetchNotifications(),
+    ]);
+    setLoading(false);
+  }
 
-  const [messages, setMessages] = useState<Message[]>([
-    {
-      id: '1',
-      conversationId: '1',
-      senderId: '1',
-      senderName: 'Sarah Chen',
-      senderImage: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=400',
-      content: 'Hey! I saw your profile and would love to collaborate.',
-      timestamp: new Date('2026-02-12T10:15:00'),
-      isRead: true,
-    },
-    {
-      id: '2',
-      conversationId: '1',
-      senderId: 'me',
-      senderName: 'You',
-      senderImage: '',
-      content: 'That sounds great! What project did you have in mind?',
-      timestamp: new Date('2026-02-12T10:20:00'),
-      isRead: true,
-    },
-    {
-      id: '3',
-      conversationId: '1',
-      senderId: '1',
-      senderName: 'Sarah Chen',
-      senderImage: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=400',
-      content: 'Thanks for collaborating on the AI project!',
-      timestamp: new Date('2026-02-12T10:30:00'),
-      isRead: false,
-    },
-  ]);
+  // ---------- CONNECTIONS ----------
 
-  const [notifications, setNotifications] = useState<Notification[]>([
-    {
-      id: '1',
-      type: 'connection',
-      title: 'New Connection Request',
-      description: 'Priya Sharma wants to connect with you',
-      timestamp: new Date('2026-02-12T09:00:00'),
-      isRead: false,
-    },
-    {
-      id: '2',
-      type: 'event',
-      title: 'Event Reminder',
-      description: 'AI & Machine Learning Workshop starts tomorrow',
-      timestamp: new Date('2026-02-11T18:00:00'),
-      isRead: false,
-    },
-    {
-      id: '3',
-      type: 'project',
-      title: 'Project Invitation',
-      description: 'You have been invited to join "Campus Event Platform"',
-      timestamp: new Date('2026-02-11T14:30:00'),
-      isRead: true,
-    },
-  ]);
+  async function fetchConnections() {
+    if (!user) return;
 
-  const [pendingRequests, setPendingRequests] = useState<Connection[]>([
-    {
-      id: '3',
-      name: 'Priya Sharma',
-      university: 'UC Berkeley',
-      profileImage: 'https://images.unsplash.com/photo-1438761681033-6461ffad8d80?w=400',
-      domain: ['Data Science', 'Analytics'],
-      skills: ['R', 'SQL', 'Tableau'],
-      compatibility: 92,
-      isConnected: false,
-    },
-  ]);
+    // Get all profiles except current user
+    const { data: profiles } = await supabase
+      .from('profiles')
+      .select('*')
+      .neq('id', user.id);
 
-  const addProject = (project: Omit<Project, 'id'>) => {
-    const newProject: Project = {
-      ...project,
-      id: Date.now().toString(),
-    };
-    setProjects((prev) => [newProject, ...prev]);
+    // Get connection records involving current user
+    const { data: connRecords } = await supabase
+      .from('connections')
+      .select('*')
+      .or(`requester_id.eq.${user.id},receiver_id.eq.${user.id}`);
+
+    const connectionMap = new Map<string, any>();
+    (connRecords || []).forEach((c: any) => {
+      const otherId = c.requester_id === user.id ? c.receiver_id : c.requester_id;
+      connectionMap.set(otherId, c);
+    });
+
+    const allConnections: Connection[] = (profiles || []).map((p: any) => {
+      const conn = connectionMap.get(p.id);
+      const isAccepted = conn?.status === 'accepted';
+      return {
+        id: p.id,
+        name: p.full_name,
+        university: p.university || '',
+        profileImage: p.profile_image || '',
+        domain: p.interests || [],
+        skills: p.skills || [],
+        compatibility: conn?.compatibility || Math.floor(Math.random() * 20) + 80,
+        isConnected: isAccepted,
+      };
+    });
+
+    // Pending requests = connections where someone else requested to connect with current user
+    const pending = (connRecords || [])
+      .filter((c: any) => c.receiver_id === user.id && c.status === 'pending')
+      .map((c: any) => {
+        const profile = (profiles || []).find((p: any) => p.id === c.requester_id);
+        return {
+          id: c.requester_id,
+          name: profile?.full_name || 'Unknown',
+          university: profile?.university || '',
+          profileImage: profile?.profile_image || '',
+          domain: profile?.interests || [],
+          skills: profile?.skills || [],
+          compatibility: c.compatibility || 85,
+          isConnected: false,
+        };
+      });
+
+    setConnections(allConnections);
+    setPendingRequests(pending);
+  }
+
+  // ---------- PROJECTS ----------
+
+  async function fetchProjects() {
+    const { data } = await supabase
+      .from('projects')
+      .select('*, profiles:owner_id(full_name)')
+      .order('created_at', { ascending: false });
+
+    const mapped: Project[] = (data || []).map((p: any) => ({
+      id: p.id,
+      title: p.title,
+      description: p.description || '',
+      image: p.image || '',
+      skillsRequired: p.skills_required || [],
+      members: p.members || 1,
+      maxMembers: p.max_members || 5,
+      status: p.status || 'Recruiting',
+      visibility: p.visibility || 'Public',
+      owner: p.profiles?.full_name || '',
+    }));
+
+    setProjects(mapped);
+  }
+
+  // ---------- EVENTS ----------
+
+  async function fetchEvents() {
+    const { data: eventsData } = await supabase
+      .from('events')
+      .select('*')
+      .order('date', { ascending: true });
+
+    // Get registration counts
+    const { data: regData } = await supabase
+      .from('event_registrations')
+      .select('event_id, user_id');
+
+    const regCounts = new Map<string, number>();
+    const userRegs = new Set<string>();
+    (regData || []).forEach((r: any) => {
+      regCounts.set(r.event_id, (regCounts.get(r.event_id) || 0) + 1);
+      if (r.user_id === user?.id) {
+        userRegs.add(r.event_id);
+      }
+    });
+
+    const mapped: Event[] = (eventsData || []).map((e: any) => ({
+      id: e.id,
+      title: e.title,
+      organizer: e.organizer || '',
+      description: e.description || '',
+      image: e.image || '',
+      date: e.date,
+      location: e.location || '',
+      skillsRequired: e.skills_required || [],
+      registeredCount: regCounts.get(e.id) || 0,
+      maxParticipants: e.max_participants || 100,
+      registrationDeadline: e.registration_deadline || '',
+      isRegistered: userRegs.has(e.id),
+    }));
+
+    setEvents(mapped);
+  }
+
+  // ---------- TRAVEL ROUTES ----------
+
+  async function fetchTravelRoutes() {
+    const { data } = await supabase
+      .from('travel_routes')
+      .select('*, profiles:creator_id(full_name, profile_image)')
+      .order('date', { ascending: true });
+
+    const mapped: TravelRoute[] = (data || []).map((r: any) => ({
+      id: r.id,
+      startLocation: r.start_location,
+      destination: r.destination,
+      date: r.date,
+      time: r.time || '',
+      transport: r.transport || 'Car',
+      seatsAvailable: r.seats_available || 0,
+      maxSeats: r.max_seats || 4,
+      creatorName: r.profiles?.full_name || '',
+      creatorImage: r.profiles?.profile_image || '',
+    }));
+
+    setTravelRoutes(mapped);
+  }
+
+  // ---------- CONVERSATIONS & MESSAGES ----------
+
+  async function fetchConversations() {
+    if (!user) return;
+
+    const { data: convData } = await supabase
+      .from('conversations')
+      .select('*')
+      .or(`participant1_id.eq.${user.id},participant2_id.eq.${user.id}`);
+
+    if (!convData || convData.length === 0) {
+      setConversations([]);
+      setMessages([]);
+      return;
+    }
+
+    // Get participant profiles
+    const participantIds = convData.map((c: any) =>
+      c.participant1_id === user.id ? c.participant2_id : c.participant1_id
+    );
+
+    const { data: participantProfiles } = await supabase
+      .from('profiles')
+      .select('id, full_name, profile_image')
+      .in('id', participantIds);
+
+    const profileMap = new Map<string, any>();
+    (participantProfiles || []).forEach((p: any) => profileMap.set(p.id, p));
+
+    // Get all messages for these conversations
+    const convIds = convData.map((c: any) => c.id);
+    const { data: msgData } = await supabase
+      .from('messages')
+      .select('*')
+      .in('conversation_id', convIds)
+      .order('created_at', { ascending: true });
+
+    // Map messages
+    const allMessages: Message[] = (msgData || []).map((m: any) => {
+      const senderProfile = profileMap.get(m.sender_id);
+      const isSelf = m.sender_id === user.id;
+      return {
+        id: m.id,
+        conversationId: m.conversation_id,
+        senderId: isSelf ? 'me' : m.sender_id,
+        senderName: isSelf ? 'You' : (senderProfile?.full_name || 'Unknown'),
+        senderImage: isSelf ? '' : (senderProfile?.profile_image || ''),
+        content: m.content,
+        timestamp: new Date(m.created_at),
+        isRead: m.is_read,
+      };
+    });
+
+    // Map conversations
+    const mapped: Conversation[] = convData.map((c: any) => {
+      const otherId = c.participant1_id === user.id ? c.participant2_id : c.participant1_id;
+      const profile = profileMap.get(otherId);
+      const convMessages = allMessages.filter((m) => m.conversationId === c.id);
+      const lastMsg = convMessages[convMessages.length - 1];
+      const unreadCount = convMessages.filter(
+        (m) => m.senderId !== 'me' && !m.isRead
+      ).length;
+
+      return {
+        id: c.id,
+        participantId: otherId,
+        participantName: profile?.full_name || 'Unknown',
+        participantImage: profile?.profile_image || '',
+        lastMessage: lastMsg?.content || '',
+        lastMessageTime: lastMsg?.timestamp || new Date(c.created_at),
+        unreadCount,
+      };
+    });
+
+    setConversations(mapped);
+    setMessages(allMessages);
+  }
+
+  // ---------- NOTIFICATIONS ----------
+
+  async function fetchNotifications() {
+    if (!user) return;
+
+    const { data } = await supabase
+      .from('notifications')
+      .select('*')
+      .eq('user_id', user.id)
+      .order('created_at', { ascending: false });
+
+    const mapped: Notification[] = (data || []).map((n: any) => ({
+      id: n.id,
+      type: n.type,
+      title: n.title,
+      description: n.description || '',
+      timestamp: new Date(n.created_at),
+      isRead: n.is_read,
+    }));
+
+    setNotifications(mapped);
+  }
+
+  // ---------- MUTATIONS ----------
+
+  const addProject = async (project: Omit<Project, 'id'>) => {
+    if (!user) return;
+
+    const { data, error } = await supabase
+      .from('projects')
+      .insert({
+        title: project.title,
+        description: project.description,
+        image: project.image || '',
+        skills_required: project.skillsRequired,
+        members: project.members,
+        max_members: project.maxMembers,
+        status: project.status,
+        visibility: project.visibility,
+        owner_id: user.id,
+      })
+      .select('*, profiles:owner_id(full_name)')
+      .single();
+
+    if (!error && data) {
+      const newProject: Project = {
+        id: data.id,
+        title: data.title,
+        description: data.description || '',
+        image: data.image || '',
+        skillsRequired: data.skills_required || [],
+        members: data.members || 1,
+        maxMembers: data.max_members || 5,
+        status: data.status || 'Recruiting',
+        visibility: data.visibility || 'Public',
+        owner: data.profiles?.full_name || user.fullName,
+      };
+      setProjects((prev) => [newProject, ...prev]);
+    }
   };
 
-  const addEvent = (event: Omit<Event, 'id'>) => {
-    const newEvent: Event = {
-      ...event,
-      id: Date.now().toString(),
-    };
-    setEvents((prev) => [newEvent, ...prev]);
+  const addEvent = async (event: Omit<Event, 'id'>) => {
+    const { data, error } = await supabase
+      .from('events')
+      .insert({
+        title: event.title,
+        organizer: event.organizer,
+        description: event.description,
+        image: event.image || '',
+        date: event.date,
+        location: event.location,
+        skills_required: event.skillsRequired,
+        max_participants: event.maxParticipants,
+        registration_deadline: event.registrationDeadline,
+      })
+      .select()
+      .single();
+
+    if (!error && data) {
+      const newEvent: Event = {
+        id: data.id,
+        title: data.title,
+        organizer: data.organizer || '',
+        description: data.description || '',
+        image: data.image || '',
+        date: data.date,
+        location: data.location || '',
+        skillsRequired: data.skills_required || [],
+        registeredCount: 0,
+        maxParticipants: data.max_participants || 100,
+        registrationDeadline: data.registration_deadline || '',
+        isRegistered: false,
+      };
+      setEvents((prev) => [newEvent, ...prev]);
+    }
   };
 
-  const addTravelRoute = (route: Omit<TravelRoute, 'id'>) => {
-    const newRoute: TravelRoute = {
-      ...route,
-      id: Date.now().toString(),
-    };
-    setTravelRoutes((prev) => [newRoute, ...prev]);
+  const addTravelRoute = async (route: Omit<TravelRoute, 'id'>) => {
+    if (!user) return;
+
+    const { data, error } = await supabase
+      .from('travel_routes')
+      .insert({
+        start_location: route.startLocation,
+        destination: route.destination,
+        date: route.date,
+        time: route.time,
+        transport: route.transport,
+        seats_available: route.seatsAvailable,
+        max_seats: route.maxSeats,
+        creator_id: user.id,
+      })
+      .select('*, profiles:creator_id(full_name, profile_image)')
+      .single();
+
+    if (!error && data) {
+      const newRoute: TravelRoute = {
+        id: data.id,
+        startLocation: data.start_location,
+        destination: data.destination,
+        date: data.date,
+        time: data.time || '',
+        transport: data.transport || 'Car',
+        seatsAvailable: data.seats_available || 0,
+        maxSeats: data.max_seats || 4,
+        creatorName: data.profiles?.full_name || user.fullName,
+        creatorImage: data.profiles?.profile_image || '',
+      };
+      setTravelRoutes((prev) => [newRoute, ...prev]);
+    }
   };
 
-  const toggleConnection = (userId: string) => {
+  const toggleConnection = async (userId: string) => {
+    if (!user) return;
+
+    const conn = connections.find((c) => c.id === userId);
+    if (!conn) return;
+
+    if (conn.isConnected) {
+      // Disconnect: delete the connection record
+      await supabase
+        .from('connections')
+        .delete()
+        .or(`and(requester_id.eq.${user.id},receiver_id.eq.${userId}),and(requester_id.eq.${userId},receiver_id.eq.${user.id})`);
+    } else {
+      // Send connection request
+      await supabase.from('connections').insert({
+        requester_id: user.id,
+        receiver_id: userId,
+        status: 'pending',
+        compatibility: conn.compatibility,
+      });
+    }
+
     setConnections((prev) =>
-      prev.map((conn) =>
-        conn.id === userId ? { ...conn, isConnected: !conn.isConnected } : conn
+      prev.map((c) =>
+        c.id === userId ? { ...c, isConnected: !c.isConnected } : c
       )
     );
   };
 
-  const registerForEvent = (eventId: string) => {
+  const registerForEvent = async (eventId: string) => {
+    if (!user) return;
+
+    const event = events.find((e) => e.id === eventId);
+    if (!event) return;
+
+    if (event.isRegistered) {
+      // Unregister
+      await supabase
+        .from('event_registrations')
+        .delete()
+        .eq('event_id', eventId)
+        .eq('user_id', user.id);
+    } else {
+      // Register
+      await supabase.from('event_registrations').insert({
+        event_id: eventId,
+        user_id: user.id,
+      });
+    }
+
     setEvents((prev) =>
-      prev.map((event) =>
-        event.id === eventId
+      prev.map((e) =>
+        e.id === eventId
           ? {
-              ...event,
-              isRegistered: !event.isRegistered,
-              registeredCount: event.isRegistered
-                ? event.registeredCount - 1
-                : event.registeredCount + 1,
+              ...e,
+              isRegistered: !e.isRegistered,
+              registeredCount: e.isRegistered
+                ? e.registeredCount - 1
+                : e.registeredCount + 1,
             }
-          : event
+          : e
       )
     );
   };
 
-  const sendMessage = (conversationId: string, content: string) => {
-    const newMessage: Message = {
-      id: Date.now().toString(),
-      conversationId,
-      senderId: 'me',
-      senderName: 'You',
-      senderImage: '',
-      content,
-      timestamp: new Date(),
-      isRead: true,
-    };
-    setMessages((prev) => [...prev, newMessage]);
-    
-    // Update conversation
-    setConversations((prev) =>
-      prev.map((conv) =>
-        conv.id === conversationId
-          ? { ...conv, lastMessage: content, lastMessageTime: new Date() }
-          : conv
-      )
-    );
+  const sendMessage = async (conversationId: string, content: string) => {
+    if (!user) return;
+
+    const { data, error } = await supabase
+      .from('messages')
+      .insert({
+        conversation_id: conversationId,
+        sender_id: user.id,
+        content,
+        is_read: true,
+      })
+      .select()
+      .single();
+
+    if (!error && data) {
+      const newMessage: Message = {
+        id: data.id,
+        conversationId,
+        senderId: 'me',
+        senderName: 'You',
+        senderImage: '',
+        content,
+        timestamp: new Date(data.created_at),
+        isRead: true,
+      };
+      setMessages((prev) => [...prev, newMessage]);
+
+      setConversations((prev) =>
+        prev.map((conv) =>
+          conv.id === conversationId
+            ? { ...conv, lastMessage: content, lastMessageTime: new Date() }
+            : conv
+        )
+      );
+    }
   };
 
-  const markNotificationAsRead = (notificationId: string) => {
+  const markNotificationAsRead = async (notificationId: string) => {
+    await supabase
+      .from('notifications')
+      .update({ is_read: true })
+      .eq('id', notificationId);
+
     setNotifications((prev) =>
       prev.map((notif) =>
         notif.id === notificationId ? { ...notif, isRead: true } : notif
@@ -422,7 +626,15 @@ export const DataProvider = ({ children }: { children: ReactNode }) => {
     );
   };
 
-  const acceptConnectionRequest = (userId: string) => {
+  const acceptConnectionRequest = async (userId: string) => {
+    if (!user) return;
+
+    await supabase
+      .from('connections')
+      .update({ status: 'accepted' })
+      .eq('requester_id', userId)
+      .eq('receiver_id', user.id);
+
     setPendingRequests((prev) => prev.filter((req) => req.id !== userId));
     setConnections((prev) =>
       prev.map((conn) =>
@@ -431,7 +643,15 @@ export const DataProvider = ({ children }: { children: ReactNode }) => {
     );
   };
 
-  const rejectConnectionRequest = (userId: string) => {
+  const rejectConnectionRequest = async (userId: string) => {
+    if (!user) return;
+
+    await supabase
+      .from('connections')
+      .update({ status: 'rejected' })
+      .eq('requester_id', userId)
+      .eq('receiver_id', user.id);
+
     setPendingRequests((prev) => prev.filter((req) => req.id !== userId));
   };
 
@@ -446,6 +666,7 @@ export const DataProvider = ({ children }: { children: ReactNode }) => {
         messages,
         notifications,
         pendingRequests,
+        loading,
         addProject,
         addEvent,
         addTravelRoute,
